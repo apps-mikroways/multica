@@ -889,6 +889,12 @@ func (h *Handler) IssueCliToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, humanActorOnlyMessage)
 		return
 	}
+	// A session JWT cannot be revoked, so a restricted PAT must not turn
+	// itself into one.
+	if isRestrictedCredential(r) {
+		writeError(w, http.StatusForbidden, restrictedPATMessage)
+		return
+	}
 	userID, ok := requireUserID(w, r)
 	if !ok {
 		return

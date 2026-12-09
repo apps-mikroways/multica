@@ -183,6 +183,10 @@ func (h *Handler) RotatePluginToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, humanActorOnlyMessage)
 		return
 	}
+	if isRestrictedCredential(r) {
+		writeError(w, http.StatusForbidden, restrictedPATMessage)
+		return
+	}
 	installation, ok := h.pluginInstallationFromURL(w, r)
 	if !ok {
 		return
@@ -197,6 +201,10 @@ func (h *Handler) RotatePluginToken(w http.ResponseWriter, r *http.Request) {
 
 // RevokePluginToken — DELETE /api/workspaces/{id}/plugins/{installationId}/token
 func (h *Handler) RevokePluginToken(w http.ResponseWriter, r *http.Request) {
+	if isRestrictedCredential(r) {
+		writeError(w, http.StatusForbidden, restrictedPATMessage)
+		return
+	}
 	installation, ok := h.pluginInstallationFromURL(w, r)
 	if !ok {
 		return

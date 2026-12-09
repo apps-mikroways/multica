@@ -2,6 +2,8 @@ package handler
 
 import (
 	"net/http"
+
+	"github.com/multica-ai/multica/server/internal/middleware"
 )
 
 // humanActorOnlyMessage is what an agent relays to its user when it hits a
@@ -47,4 +49,30 @@ func isMachineCredentialActor(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// restrictedPATMessage is returned when a restricted PAT reaches a route that
+// mints or manages credentials.
+const restrictedPATMessage = "a restricted personal access token cannot manage credentials"
+
+// RejectRestrictedPAT refuses restricted personal access tokens on routes that
+// mint or manage credentials (PATs, CLI session tokens, plugin tokens). A
+// restricted PAT keeps its owner's other permissions; it only cannot create,
+// list or revoke credentials, so revoking it ends the access it grants.
+// Renewing and revoking the calling token itself stay outside this guard.
+func RejectRestrictedPAT(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isRestrictedCredential(r) {
+			writeError(w, http.StatusForbidden, restrictedPATMessage)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isRestrictedCredential is the handler-level backstop for RejectRestrictedPAT.
+// The flag is a context value set only by the Auth middleware, so a client
+// cannot forge or clear it.
+func isRestrictedCredential(r *http.Request) bool {
+	return middleware.IsRestrictedPersonalAccessToken(r.Context())
 }

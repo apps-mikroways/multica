@@ -64,10 +64,15 @@ type CreatePATRequest struct {
 // CreatePersonalAccessToken mints a PAT for the caller. Machine credentials
 // are refused here as a backstop to the router guard (MUL-8154): a PAT may be
 // non-expiring, so minting one from an agent task token would escalate a
-// 24-hour scoped credential into permanent account access.
+// 24-hour scoped credential into permanent account access. Restricted PATs
+// are refused for the same reason (RejectRestrictedPAT).
 func (h *Handler) CreatePersonalAccessToken(w http.ResponseWriter, r *http.Request) {
 	if isMachineCredentialActor(r) {
 		writeError(w, http.StatusForbidden, humanActorOnlyMessage)
+		return
+	}
+	if isRestrictedCredential(r) {
+		writeError(w, http.StatusForbidden, restrictedPATMessage)
 		return
 	}
 	userID, ok := requireUserID(w, r)
@@ -124,6 +129,10 @@ func (h *Handler) CreatePersonalAccessToken(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) ListPersonalAccessTokens(w http.ResponseWriter, r *http.Request) {
+	if isRestrictedCredential(r) {
+		writeError(w, http.StatusForbidden, restrictedPATMessage)
+		return
+	}
 	userID, ok := requireUserID(w, r)
 	if !ok {
 		return
@@ -264,6 +273,10 @@ func (h *Handler) RenewCurrentPersonalAccessToken(w http.ResponseWriter, r *http
 }
 
 func (h *Handler) RevokePersonalAccessToken(w http.ResponseWriter, r *http.Request) {
+	if isRestrictedCredential(r) {
+		writeError(w, http.StatusForbidden, restrictedPATMessage)
+		return
+	}
 	userID, ok := requireUserID(w, r)
 	if !ok {
 		return
@@ -286,6 +299,56 @@ func (h *Handler) RevokePersonalAccessToken(w http.ResponseWriter, r *http.Reque
 	case errors.Is(err, pgx.ErrNoRows):
 		// Token doesn't exist or doesn't belong to this user. Preserve the
 		// pre-existing idempotent 204 behavior — no cache entry to clear.
+	default:
+		writeError(w, http.StatusInternalServerError, "failed to revoke token")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// RevokeCurrentPersonalAccessToken revokes the PAT that authenticated this
+// request. It is the only revoke a restricted PAT may perform: revoking itself
+// only removes access. Like renew, it accepts only mul_ PATs.
+func (h *Handler) RevokeCurrentPersonalAccessToken(w http.ResponseWriter, r *http.Request) {
+	userID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+
+	// Re-read the raw token, as RenewCurrentPersonalAccessToken does: Auth
+	// resolves it to a user but does not pass the row forward.
+	authHeader := r.Header.Get("Authorization")
+	rawToken := strings.TrimPrefix(authHeader, "Bearer ")
+	if rawToken == "" || rawToken == authHeader || !strings.HasPrefix(rawToken, "mul_") {
+		writeError(w, http.StatusBadRequest, "only personal access tokens can revoke themselves")
+		return
+	}
+
+	hash := auth.HashToken(rawToken)
+	pat, err := h.Queries.GetPersonalAccessTokenByHash(r.Context(), hash)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusUnauthorized, "token is no longer valid")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to look up token")
+		return
+	}
+	if uuidToString(pat.UserID) != userID {
+		writeError(w, http.StatusUnauthorized, "token does not belong to caller")
+		return
+	}
+
+	_, err = h.Queries.RevokePersonalAccessToken(r.Context(), db.RevokePersonalAccessTokenParams{
+		ID:     pat.ID,
+		UserID: pat.UserID,
+	})
+	switch {
+	case err == nil:
+		h.PATCache.Invalidate(r.Context(), hash)
+	case errors.Is(err, pgx.ErrNoRows):
+		// A concurrent revoke won the race; the token is revoked either way.
 	default:
 		writeError(w, http.StatusInternalServerError, "failed to revoke token")
 		return

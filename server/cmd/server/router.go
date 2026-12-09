@@ -1943,7 +1943,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// (mat_) authenticates as its owner, so
 		// without this guard a prompt-injected agent could trade its scoped,
 		// short-lived credential for a 30-day session JWT.
-		r.With(handler.RequireHumanActor).Post("/api/cli-token", h.IssueCliToken)
+		r.With(handler.RequireHumanActor, handler.RejectRestrictedPAT).Post("/api/cli-token", h.IssueCliToken)
 		// Sliding session renewal for clients that hold the session as a
 		// string (Desktop, mobile). Browsers get theirs re-issued inline by
 		// middleware.Auth and never call this (MUL-7436).
@@ -2084,8 +2084,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Post("/plugins/preview", h.PreviewPlugin)
 					r.With(handler.RequireHumanActor).Post("/plugins", h.InstallPlugin)
 					r.Get("/plugins/{installationId}/invocations", h.ListPluginInvocations)
-					r.With(handler.RequireHumanActor).Post("/plugins/{installationId}/token", h.RotatePluginToken)
-					r.With(handler.RequireHumanActor).Delete("/plugins/{installationId}/token", h.RevokePluginToken)
+					r.With(handler.RequireHumanActor, handler.RejectRestrictedPAT).Post("/plugins/{installationId}/token", h.RotatePluginToken)
+					r.With(handler.RequireHumanActor, handler.RejectRestrictedPAT).Delete("/plugins/{installationId}/token", h.RevokePluginToken)
 					// mcp-transport approval. Discovery adopts nothing; the PUT
 					// is the grant, and it pins the tools by schema digest.
 					r.Get("/plugins/{installationId}/mcp/{hookKey}/tools", h.ListPluginMCPTools)
@@ -2272,12 +2272,17 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// not mint a non-expiring PAT, enumerate the owner's PATs, or revoke
 		// them. /current/renew already accepts only mul_ PATs, which are human
 		// credentials, so the group-wide guard does not change its behavior.
+		// A restricted PAT may only renew or revoke itself.
 		r.Route("/api/tokens", func(r chi.Router) {
 			r.Use(handler.RequireHumanActor)
-			r.Get("/", h.ListPersonalAccessTokens)
-			r.Post("/", h.CreatePersonalAccessToken)
 			r.Post("/current/renew", h.RenewCurrentPersonalAccessToken)
-			r.Delete("/{id}", h.RevokePersonalAccessToken)
+			r.Delete("/current", h.RevokeCurrentPersonalAccessToken)
+			r.Group(func(r chi.Router) {
+				r.Use(handler.RejectRestrictedPAT)
+				r.Get("/", h.ListPersonalAccessTokens)
+				r.Post("/", h.CreatePersonalAccessToken)
+				r.Delete("/{id}", h.RevokePersonalAccessToken)
+			})
 		})
 
 		// Cloud Billing proxy. multica-cloud serves billing on its
