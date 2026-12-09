@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -21,14 +22,52 @@ const AuthCacheTTL = 10 * time.Minute
 // patCachePrefix namespaces auth-cache keys away from the realtime relay
 // (ws:*) and local-skill (mul:local_skill:*) keys.
 //
-// v2 entries can hold a revoked marker. The v1 reader returns any present
-// value as the token's user id, so v2 must never write under v1 keys;
-// Invalidate still deletes the v1 key that pre-upgrade servers may have
-// filled.
+// v3 values carry the token's restricted flag ("u:<user_id>" or
+// "r:<user_id>") and can hold a revoked marker. Older servers read v1 keys
+// as a bare user id and v2 keys as a user id without the flag, so v3 never
+// writes or reads either; Invalidate still deletes the legacy keys that
+// pre-upgrade servers may have filled.
+const patCachePrefix = "mul:auth:pat:v3:"
+
+var legacyPATCachePrefixes = []string{"mul:auth:pat:", "mul:auth:pat:v2:"}
+
+// PATCacheEntry is what a cached PAT lookup resolves to.
+type PATCacheEntry struct {
+	UserID string
+	// Restricted mirrors personal_access_token.restricted: the token cannot
+	// mint or manage credentials.
+	Restricted bool
+}
+
 const (
-	patCachePrefix       = "mul:auth:pat:v2:"
-	legacyPATCachePrefix = "mul:auth:pat:"
+	patCacheUnrestrictedTag = "u:"
+	patCacheRestrictedTag   = "r:"
 )
+
+func encodePATCacheEntry(e PATCacheEntry) string {
+	if e.Restricted {
+		return patCacheRestrictedTag + e.UserID
+	}
+	return patCacheUnrestrictedTag + e.UserID
+}
+
+// decodePATCacheEntry fails closed: anything that is not a tagged, non-empty
+// user id (including the revoked marker) is reported as a miss.
+func decodePATCacheEntry(v string) (PATCacheEntry, bool) {
+	var e PATCacheEntry
+	switch {
+	case strings.HasPrefix(v, patCacheRestrictedTag):
+		e = PATCacheEntry{UserID: strings.TrimPrefix(v, patCacheRestrictedTag), Restricted: true}
+	case strings.HasPrefix(v, patCacheUnrestrictedTag):
+		e = PATCacheEntry{UserID: strings.TrimPrefix(v, patCacheUnrestrictedTag)}
+	default:
+		return PATCacheEntry{}, false
+	}
+	if e.UserID == "" {
+		return PATCacheEntry{}, false
+	}
+	return e, true
+}
 
 // PATCache caches resolved PAT lookups in Redis. A nil *PATCache is safe
 // to use — every method becomes a no-op or reports a cache miss, and the
@@ -55,25 +94,29 @@ func NewPATCache(rdb redis.UniversalClient) *PATCache {
 
 func patCacheKey(hash string) string { return patCachePrefix + hash }
 
-func legacyPATCacheKey(hash string) string { return legacyPATCachePrefix + hash }
+func legacyPATCacheKeys(hash string) []string {
+	keys := make([]string, len(legacyPATCachePrefixes))
+	for i, prefix := range legacyPATCachePrefixes {
+		keys[i] = prefix + hash
+	}
+	return keys
+}
 
-// Get returns the cached user_id for a token hash. ok=false on cache miss
-// or any Redis error — a dead Redis must not take down auth.
-func (c *PATCache) Get(ctx context.Context, hash string) (userID string, ok bool) {
+// Get returns the cached entry for a token hash. ok=false on cache miss,
+// a revoked marker, an unrecognised value, or any Redis error — a dead Redis
+// must not take down auth.
+func (c *PATCache) Get(ctx context.Context, hash string) (PATCacheEntry, bool) {
 	if c == nil {
-		return "", false
+		return PATCacheEntry{}, false
 	}
 	v, err := c.rdb.Get(ctx, patCacheKey(hash)).Result()
 	if err != nil {
 		if !errors.Is(err, redis.Nil) {
 			slog.Warn("pat_cache: get failed; falling back to DB", "error", err)
 		}
-		return "", false
+		return PATCacheEntry{}, false
 	}
-	if v == patRevokedValue {
-		return "", false
-	}
-	return v, true
+	return decodePATCacheEntry(v)
 }
 
 // Set populates an absent entry with the given TTL. Callers MUST pass a TTL no
@@ -83,11 +126,11 @@ func (c *PATCache) Get(ctx context.Context, hash string) (userID string, ok bool
 //
 // Errors are logged and swallowed — a cache write failure is not a
 // request failure.
-func (c *PATCache) Set(ctx context.Context, hash, userID string, ttl time.Duration) {
+func (c *PATCache) Set(ctx context.Context, hash string, entry PATCacheEntry, ttl time.Duration) {
 	if c == nil || ttl <= 0 {
 		return
 	}
-	if err := c.rdb.SetNX(ctx, patCacheKey(hash), userID, ttl).Err(); err != nil {
+	if err := c.rdb.SetNX(ctx, patCacheKey(hash), encodePATCacheEntry(entry), ttl).Err(); err != nil {
 		slog.Warn("pat_cache: set failed", "error", err)
 	}
 }
@@ -123,7 +166,7 @@ func (c *PATCache) Invalidate(ctx context.Context, hash string) {
 		return
 	}
 	key := patCacheKey(hash)
-	stale := []string{legacyPATCacheKey(hash)}
+	stale := legacyPATCacheKeys(hash)
 	if err := c.rdb.Set(ctx, key, patRevokedValue, AuthCacheTTL).Err(); err != nil {
 		slog.Warn("pat_cache: invalidate failed; deleting", "error", err)
 		stale = append(stale, key)
