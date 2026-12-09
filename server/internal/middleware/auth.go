@@ -202,7 +202,7 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 						return
 					}
 					r.Header.Set("X-User-ID", cached.UserID)
-					next.ServeHTTP(w, r.WithContext(withPersonalAccessToken(r.Context())))
+					next.ServeHTTP(w, r.WithContext(withPersonalAccessToken(r.Context(), cached.Restricted)))
 					return
 				}
 
@@ -242,7 +242,7 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 				// within the TTL window skip this write entirely.
 				go queries.UpdatePersonalAccessTokenLastUsed(context.Background(), pat.ID)
 
-				next.ServeHTTP(w, r.WithContext(withPersonalAccessToken(r.Context())))
+				next.ServeHTTP(w, r.WithContext(withPersonalAccessToken(r.Context(), pat.Restricted)))
 				return
 			}
 
