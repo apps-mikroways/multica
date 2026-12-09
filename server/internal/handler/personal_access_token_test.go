@@ -365,3 +365,63 @@ func TestRenewPAT_RejectsTokenBelongingToDifferentUser(t *testing.T) {
 		t.Fatalf("expected 401 on user mismatch, got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+func TestCreatePAT_RestrictedFlagRoundTrips(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("no database connection")
+	}
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM personal_access_token WHERE user_id = $1 AND name IN ('restricted-roundtrip', 'default-roundtrip')`, parseUUID(testUserID))
+	})
+
+	create := func(body map[string]any) CreatePATResponse {
+		t.Helper()
+		w := httptest.NewRecorder()
+		testHandler.CreatePersonalAccessToken(w, newRequest("POST", "/api/tokens", body))
+		if w.Code != http.StatusCreated {
+			t.Fatalf("create status = %d, want 201 (body: %s)", w.Code, w.Body.String())
+		}
+		var resp CreatePATResponse
+		if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+			t.Fatalf("decode create response: %v", err)
+		}
+		return resp
+	}
+
+	restricted := create(map[string]any{"name": "restricted-roundtrip", "restricted": true})
+	if !restricted.Restricted {
+		t.Fatalf("create response restricted = false, want true")
+	}
+	unrestricted := create(map[string]any{"name": "default-roundtrip"})
+	if unrestricted.Restricted {
+		t.Fatalf("create response without the field: restricted = true, want false")
+	}
+
+	var stored bool
+	if err := testPool.QueryRow(context.Background(), `SELECT restricted FROM personal_access_token WHERE id = $1`, parseUUID(restricted.ID)).Scan(&stored); err != nil {
+		t.Fatalf("read stored flag: %v", err)
+	}
+	if !stored {
+		t.Fatalf("stored restricted = false, want true")
+	}
+
+	w := httptest.NewRecorder()
+	testHandler.ListPersonalAccessTokens(w, newRequest("GET", "/api/tokens", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("list status = %d, want 200", w.Code)
+	}
+	var listed []PersonalAccessTokenResponse
+	if err := json.NewDecoder(w.Body).Decode(&listed); err != nil {
+		t.Fatalf("decode list response: %v", err)
+	}
+	got := map[string]bool{}
+	for _, p := range listed {
+		got[p.ID] = p.Restricted
+	}
+	if r, ok := got[restricted.ID]; !ok || !r {
+		t.Fatalf("listed restricted token: present=%v restricted=%v, want present and true", ok, r)
+	}
+	if r, ok := got[unrestricted.ID]; !ok || r {
+		t.Fatalf("listed default token: present=%v restricted=%v, want present and false", ok, r)
+	}
+}

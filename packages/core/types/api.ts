@@ -678,11 +678,14 @@ export interface PersonalAccessToken {
   expires_at: string | null;
   last_used_at: string | null;
   created_at: string;
+  /** A restricted token cannot mint or manage credentials. */
+  restricted: boolean;
 }
 
 export interface CreatePersonalAccessTokenRequest {
   name: string;
   expires_in_days?: number;
+  restricted?: boolean;
 }
 
 export interface CreatePersonalAccessTokenResponse extends PersonalAccessToken {

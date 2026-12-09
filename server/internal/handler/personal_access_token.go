@@ -34,6 +34,8 @@ type PersonalAccessTokenResponse struct {
 	ExpiresAt  *string `json:"expires_at"`
 	LastUsedAt *string `json:"last_used_at"`
 	CreatedAt  string  `json:"created_at"`
+	// Restricted tokens cannot mint or manage credentials; see RejectRestrictedPAT.
+	Restricted bool `json:"restricted"`
 }
 
 type CreatePATResponse struct {
@@ -49,12 +51,14 @@ func patToResponse(pat db.PersonalAccessToken) PersonalAccessTokenResponse {
 		ExpiresAt:  timestampToPtr(pat.ExpiresAt),
 		LastUsedAt: timestampToPtr(pat.LastUsedAt),
 		CreatedAt:  timestampToString(pat.CreatedAt),
+		Restricted: pat.Restricted,
 	}
 }
 
 type CreatePATRequest struct {
 	Name          string `json:"name"`
 	ExpiresInDays *int   `json:"expires_in_days"`
+	Restricted    bool   `json:"restricted"`
 }
 
 // CreatePersonalAccessToken mints a PAT for the caller. Machine credentials
@@ -106,6 +110,7 @@ func (h *Handler) CreatePersonalAccessToken(w http.ResponseWriter, r *http.Reque
 		TokenHash:   auth.HashToken(rawToken),
 		TokenPrefix: prefix,
 		ExpiresAt:   expiresAt,
+		Restricted:  req.Restricted,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create token")
