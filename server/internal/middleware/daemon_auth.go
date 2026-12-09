@@ -97,6 +97,10 @@ func WithDaemonContext(ctx context.Context, workspaceID, daemonID string) contex
 	return ctx
 }
 
+// restrictedPATDaemonMessage refuses restricted PATs on the daemon API. Claiming
+// a task mints run credentials, and a restricted PAT must not mint credentials.
+const restrictedPATDaemonMessage = "a restricted personal access token cannot authenticate a daemon"
+
 // DaemonAuth validates daemon auth tokens (mdt_ prefix) or falls back to
 // JWT/PAT validation for backward compatibility with daemons that
 // authenticate via user tokens.
@@ -229,6 +233,10 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 					if rejectDeniedUser(w, r, cached.UserID, "", DaemonAuthPathPAT) {
 						return
 					}
+					if cached.Restricted {
+						writeError(w, http.StatusForbidden, restrictedPATDaemonMessage)
+						return
+					}
 					r.Header.Set("X-User-ID", cached.UserID)
 					ctx := context.WithValue(r.Context(), ctxKeyDaemonAuthPath, DaemonAuthPathPAT)
 					next.ServeHTTP(w, r.WithContext(ctx))
@@ -261,6 +269,10 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 					expiresAt = pat.ExpiresAt.Time
 				}
 				patCache.Set(r.Context(), hash, auth.PATCacheEntry{UserID: userID, Restricted: pat.Restricted}, auth.TTLForExpiry(time.Now(), expiresAt))
+				if pat.Restricted {
+					writeError(w, http.StatusForbidden, restrictedPATDaemonMessage)
+					return
+				}
 
 				// Cache miss = first request in this TTL window. Refresh
 				// last_used_at; subsequent hits skip the write entirely.

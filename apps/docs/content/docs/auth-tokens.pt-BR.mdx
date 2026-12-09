@@ -80,7 +80,7 @@ curl https://api.multica.ai/api/tokens \
   -d '{"name": "my-integration", "expires_in_days": 90, "restricted": true}'
 ```
 
-Um PAT restrito mantém seu acesso aos workspaces e aos dados deles, mas não pode criar, listar nem revogar PATs, obter um token de sessão da CLI, nem rotacionar ou revogar tokens de plugin; essas requisições retornam `403`. Ele ainda pode se renovar (`POST /api/tokens/current/renew`) e se revogar (`DELETE /api/tokens/current`). Revogá-lo encerra todo o acesso que ele concede. A restrição não pode ser removida: crie um novo token.
+Um PAT restrito mantém seu acesso aos workspaces e aos dados deles, mas não pode criar, listar nem revogar PATs, obter um token de sessão da CLI, rotacionar ou revogar tokens de plugin, vincular uma conta de chat nem autenticar um daemon; essas requisições retornam `403`. Ele ainda pode se renovar (`POST /api/tokens/current/renew`) e se revogar (`DELETE /api/tokens/current`). Revogá-lo encerra o acesso que ele concede, mas não desfaz mudanças que ele já fez, como convites, integrações ou autopilots. A restrição não pode ser removida: crie um novo token.
 
 ## Sair da conta e revogação
 

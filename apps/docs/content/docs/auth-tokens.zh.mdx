@@ -80,7 +80,7 @@ curl https://api.multica.ai/api/tokens \
   -d '{"name": "my-integration", "expires_in_days": 90, "restricted": true}'
 ```
 
-受限 PAT 保留你对工作区及其数据的访问，但不能创建、列出或吊销 PAT，不能获取 CLI 会话令牌，也不能轮换或吊销插件令牌；这些请求返回 `403`。它仍可以续期自身（`POST /api/tokens/current/renew`）和吊销自身（`DELETE /api/tokens/current`）。吊销后，它授予的所有访问随即结束。限制无法解除，请改为创建新令牌。
+受限 PAT 保留你对工作区及其数据的访问，但不能创建、列出或吊销 PAT，不能获取 CLI 会话令牌，不能轮换或吊销插件令牌，不能绑定聊天账号，也不能用于守护进程认证；这些请求返回 `403`。它仍可以续期自身（`POST /api/tokens/current/renew`）和吊销自身（`DELETE /api/tokens/current`）。吊销后它授予的访问随即结束，但它已做出的更改（如邀请、集成或自动化）不会撤销。限制无法解除，请改为创建新令牌。
 
 ## 退出登录与吊销
 

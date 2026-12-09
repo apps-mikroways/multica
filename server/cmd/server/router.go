@@ -2223,24 +2223,24 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// lark_user_binding row. Identity comes from the session;
 		// the token only proves "this open_id requested binding," and
 		// is combined with the logged-in user to create the mapping.
-		r.With(handler.RequireHumanActor).Post("/api/lark/binding/redeem", h.RedeemLarkBindingToken)
+		r.With(handler.RequireHumanActor, handler.RejectRestrictedPAT).Post("/api/lark/binding/redeem", h.RedeemLarkBindingToken)
 		// Slack binding-token redemption. Same rationale as Lark: NOT
 		// workspace-scoped because the redeemer hits this before they have any
 		// workspace context — the redemption itself mints their binding row. The
 		// logged-in user (from the session) is bound to the Slack id the token
 		// carries.
-		r.With(handler.RequireHumanActor).Post("/api/slack/binding/redeem", h.RedeemSlackBindingToken)
+		r.With(handler.RequireHumanActor, handler.RejectRestrictedPAT).Post("/api/slack/binding/redeem", h.RedeemSlackBindingToken)
 		// DingTalk binding redemption is user-scoped for the same reason as
 		// Slack: the token is redeemed before workspace context is selected.
-		r.With(handler.RequireHumanActor).Post("/api/dingtalk/binding/redeem", h.RedeemDingTalkBindingToken)
+		r.With(handler.RequireHumanActor, handler.RejectRestrictedPAT).Post("/api/dingtalk/binding/redeem", h.RedeemDingTalkBindingToken)
 		// WeCom smart-bot binding-token redemption. Same rationale as
 		// Lark/Slack: the session is the source of truth for the redeemer's
 		// Multica identity; the token only carries the WeCom userid to bind.
-		r.With(handler.RequireHumanActor).Post("/api/wecom/binding/redeem", h.RedeemWecomBindingToken)
+		r.With(handler.RequireHumanActor, handler.RejectRestrictedPAT).Post("/api/wecom/binding/redeem", h.RedeemWecomBindingToken)
 		// Telegram binding-token redemption. Same rationale: not
 		// workspace-scoped, identity from the session, token proves only
 		// "this Telegram user id requested binding".
-		r.With(handler.RequireHumanActor).Post("/api/telegram/binding/redeem", h.RedeemTelegramBindingToken)
+		r.With(handler.RequireHumanActor, handler.RejectRestrictedPAT).Post("/api/telegram/binding/redeem", h.RedeemTelegramBindingToken)
 
 		// Composio integration (MUL-3720). User-scoped (no workspace context):
 		// a connection belongs to a user. These four require a logged-in

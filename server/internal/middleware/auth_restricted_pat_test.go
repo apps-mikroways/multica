@@ -126,3 +126,31 @@ func TestPATCacheFillsKeepRestrictedFlag(t *testing.T) {
 		})
 	}
 }
+
+// Claiming a task on the daemon API mints run credentials, so DaemonAuth
+// refuses restricted PATs on both the cache and the database paths.
+func TestDaemonAuth_RejectsRestrictedPAT(t *testing.T) {
+	cache := auth.NewPATCache(newRedisTestClient(t))
+	ctx := context.Background()
+
+	restrictedRaw, plainRaw := "mul_restricted_daemon_cache_token", "mul_plain_daemon_cache_token"
+	cache.Set(ctx, auth.HashToken(restrictedRaw), auth.PATCacheEntry{UserID: "cached-restricted-user", Restricted: true}, auth.AuthCacheTTL)
+	cache.Set(ctx, auth.HashToken(plainRaw), auth.PATCacheEntry{UserID: "cached-plain-user"}, auth.AuthCacheTTL)
+
+	serve := func(raw string) int {
+		h := DaemonAuth(nil, cache, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/daemon/workspaces", nil)
+		req.Header.Set("Authorization", "Bearer "+raw)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code
+	}
+	if code := serve(restrictedRaw); code != http.StatusForbidden {
+		t.Fatalf("restricted cache hit: status = %d, want 403", code)
+	}
+	if code := serve(plainRaw); code != http.StatusOK {
+		t.Fatalf("unrestricted cache hit: status = %d, want 200", code)
+	}
+}

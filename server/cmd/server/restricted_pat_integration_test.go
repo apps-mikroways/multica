@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"testing"
 
@@ -89,12 +90,24 @@ func TestCredentialRoutesRejectRestrictedPAT(t *testing.T) {
 		{name: "list pats", method: http.MethodGet, path: "/api/tokens"},
 		{name: "revoke other pat", method: http.MethodDelete, path: "/api/tokens/" + plainID},
 		{name: "revoke itself by id", method: http.MethodDelete, path: "/api/tokens/" + restrictedID},
+		{name: "lark binding redeem", method: http.MethodPost, path: "/api/lark/binding/redeem", body: map[string]any{"token": "not-a-binding-token"}},
+		{name: "slack binding redeem", method: http.MethodPost, path: "/api/slack/binding/redeem", body: map[string]any{"token": "not-a-binding-token"}},
+		{name: "dingtalk binding redeem", method: http.MethodPost, path: "/api/dingtalk/binding/redeem", body: map[string]any{"token": "not-a-binding-token"}},
+		{name: "wecom binding redeem", method: http.MethodPost, path: "/api/wecom/binding/redeem", body: map[string]any{"token": "not-a-binding-token"}},
+		{name: "telegram binding redeem", method: http.MethodPost, path: "/api/telegram/binding/redeem", body: map[string]any{"token": "not-a-binding-token"}},
+		{name: "daemon workspaces", method: http.MethodGet, path: "/api/daemon/workspaces"},
 	} {
 		t.Run("restricted "+tc.name, func(t *testing.T) {
 			resp := do(t, tc.method, tc.path, restrictedPAT, tc.body)
 			defer resp.Body.Close()
+			body, _ := io.ReadAll(resp.Body)
 			if resp.StatusCode != http.StatusForbidden {
-				t.Fatalf("status = %d, want 403", resp.StatusCode)
+				t.Fatalf("status = %d, want 403 (body: %s)", resp.StatusCode, body)
+			}
+			// RequireHumanActor also answers 403; the message proves the
+			// restricted-PAT guard is the one that refused.
+			if !bytes.Contains(body, []byte("restricted personal access token")) {
+				t.Fatalf("body = %s, want the restricted PAT error", body)
 			}
 		})
 	}
@@ -119,6 +132,13 @@ func TestCredentialRoutesRejectRestrictedPAT(t *testing.T) {
 	})
 
 	// Unrestricted PATs keep their behavior.
+	t.Run("unrestricted reaches the daemon API", func(t *testing.T) {
+		resp := do(t, http.MethodGet, "/api/daemon/workspaces", plainPAT, nil)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+	})
 	t.Run("unrestricted lists pats", func(t *testing.T) {
 		resp := do(t, http.MethodGet, "/api/tokens", plainPAT, nil)
 		defer resp.Body.Close()

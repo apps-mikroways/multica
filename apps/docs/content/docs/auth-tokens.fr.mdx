@@ -80,7 +80,7 @@ curl https://api.multica.ai/api/tokens \
   -d '{"name": "my-integration", "expires_in_days": 90, "restricted": true}'
 ```
 
-Un PAT restreint garde votre accès aux espaces de travail et à leurs données, mais il ne peut pas créer, lister ni révoquer de PAT, obtenir un jeton de session CLI, ni renouveler ou révoquer les jetons de plugin ; ces requêtes renvoient `403`. Il peut toujours se renouveler (`POST /api/tokens/current/renew`) et se révoquer lui-même (`DELETE /api/tokens/current`). Le révoquer met fin à tout l'accès qu'il accorde. La restriction ne peut pas être retirée : créez plutôt un nouveau jeton.
+Un PAT restreint garde votre accès aux espaces de travail et à leurs données, mais il ne peut pas créer, lister ni révoquer de PAT, obtenir un jeton de session CLI, renouveler ou révoquer les jetons de plugin, lier un compte de messagerie ni authentifier un daemon ; ces requêtes renvoient `403`. Il peut toujours se renouveler (`POST /api/tokens/current/renew`) et se révoquer lui-même (`DELETE /api/tokens/current`). Le révoquer met fin à l'accès qu'il accorde, mais n'annule pas les changements déjà faits, comme les invitations, les intégrations ou les autopilots. La restriction ne peut pas être retirée : créez plutôt un nouveau jeton.
 
 ## Déconnexion et révocation
 
