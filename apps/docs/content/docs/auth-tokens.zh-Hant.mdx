@@ -69,6 +69,19 @@ curl https://api.multica.ai/api/issues \
 
 指令碼中的令牌取自 secret manager 或受保護的環境變數，不要硬編碼。自託管例項把網域替換為自己的公開 API 地址。
 
+## 受限 PAT
+
+替你保存 PAT 的整合可以把它建立為受限令牌，這樣即使副本外洩，也無法用它建立更多憑據。透過 API 建立時傳入 `"restricted": true`：
+
+```bash
+curl https://api.multica.ai/api/tokens \
+  -H "Authorization: Bearer $MULTICA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "my-integration", "expires_in_days": 90, "restricted": true}'
+```
+
+受限 PAT 保留你對工作區及其資料的存取，但不能建立、列出或吊銷 PAT，不能取得 CLI 會話令牌，也不能輪換或吊銷外掛令牌；這些請求回傳 `403`。它仍可以續期自身（`POST /api/tokens/current/renew`）和吊銷自身（`DELETE /api/tokens/current`）。吊銷後，它授予的所有存取隨即結束。限制無法解除，請改為建立新令牌。
+
 ## 退出登入與吊銷
 
 `multica auth logout` 只刪除當前 CLI profile 中儲存的 PAT；Web 退出登入只刪除當前瀏覽器的 cookie。它們不會弔銷伺服器上的個人訪問令牌。

@@ -69,6 +69,19 @@ curl https://api.multica.ai/api/issues \
 
 Em scripts, obtenha o token de um gerenciador de segredos ou de uma variável de ambiente protegida — nunca o fixe no código. Em instâncias self-hosted, substitua o domínio pelo endereço público da sua própria API.
 
+## PATs restritos
+
+Uma integração que guarda um PAT em seu nome pode criá-lo como restrito, para que uma cópia vazada não consiga criar outras credenciais. Crie-o pela API com `"restricted": true`:
+
+```bash
+curl https://api.multica.ai/api/tokens \
+  -H "Authorization: Bearer $MULTICA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "my-integration", "expires_in_days": 90, "restricted": true}'
+```
+
+Um PAT restrito mantém seu acesso aos workspaces e aos dados deles, mas não pode criar, listar nem revogar PATs, obter um token de sessão da CLI, nem rotacionar ou revogar tokens de plugin; essas requisições retornam `403`. Ele ainda pode se renovar (`POST /api/tokens/current/renew`) e se revogar (`DELETE /api/tokens/current`). Revogá-lo encerra todo o acesso que ele concede. A restrição não pode ser removida: crie um novo token.
+
 ## Sair da conta e revogação
 
 `multica auth logout` remove apenas o PAT salvo no perfil atual da CLI; sair na web remove apenas os cookies do navegador atual. Nenhuma dessas ações revoga o token de acesso pessoal no servidor.

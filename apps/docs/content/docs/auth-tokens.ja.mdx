@@ -69,6 +69,19 @@ curl https://api.multica.ai/api/issues \
 
 スクリプト内のトークンは secret manager か保護された環境変数から取得し、ハードコードしないでください。セルフホストインスタンスでは、ドメインを自分の公開 API アドレスに置き換えます。
 
+## 制限付き PAT
+
+あなたの代わりに PAT を保存する連携サービスは、PAT を制限付きで作成できます。漏えいしたコピーから新しい認証情報を作れないようにするためです。API で `"restricted": true` を指定して作成します。
+
+```bash
+curl https://api.multica.ai/api/tokens \
+  -H "Authorization: Bearer $MULTICA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "my-integration", "expires_in_days": 90, "restricted": true}'
+```
+
+制限付き PAT はワークスペースとそのデータへのアクセスを保ちますが、PAT の作成・一覧・失効、CLI セッショントークンの取得、プラグイントークンのローテーションと失効はできません。これらのリクエストは `403` を返します。自分自身の更新（`POST /api/tokens/current/renew`）と失効（`DELETE /api/tokens/current`）はできます。失効させると、そのトークンによるアクセスはすべて終わります。制限は解除できません。新しいトークンを作成してください。
+
 ## サインアウトと失効
 
 `multica auth logout` は、現在の CLI プロファイルに保存された PAT を削除するだけです。Web のサインアウトも、現在のブラウザの cookie を削除するだけです。どちらもサーバー上の個人アクセストークンを失効させません。

@@ -69,6 +69,19 @@ curl https://api.multica.ai/api/issues \
 
 스크립트의 토큰은 secret manager나 보호된 환경 변수에서 가져오고 하드코딩하지 마세요. 자체 호스팅 인스턴스에서는 도메인을 공개 API 주소로 바꿉니다.
 
+## 제한된 PAT
+
+사용자를 대신해 PAT를 저장하는 통합은 PAT를 제한된 토큰으로 만들 수 있습니다. 유출된 사본으로 새 자격 증명을 만들 수 없게 하기 위해서입니다. API에서 `"restricted": true`로 생성하세요.
+
+```bash
+curl https://api.multica.ai/api/tokens \
+  -H "Authorization: Bearer $MULTICA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "my-integration", "expires_in_days": 90, "restricted": true}'
+```
+
+제한된 PAT는 워크스페이스와 그 데이터에 대한 접근은 유지하지만, PAT 생성·목록 조회·취소, CLI 세션 토큰 발급, 플러그인 토큰 교체·취소는 할 수 없으며 이런 요청은 `403`을 반환합니다. 자기 자신의 갱신(`POST /api/tokens/current/renew`)과 취소(`DELETE /api/tokens/current`)는 할 수 있습니다. 취소하면 해당 토큰으로 얻은 모든 접근이 끝납니다. 제한은 해제할 수 없으니 새 토큰을 만드세요.
+
 ## 로그아웃과 취소
 
 `multica auth logout`은 현재 CLI profile에 저장된 PAT만 삭제합니다. Web 로그아웃은 현재 브라우저의 cookie만 삭제합니다. 어느 쪽도 서버의 개인 액세스 토큰을 취소하지 않습니다.
